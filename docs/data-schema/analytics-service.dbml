@@ -1,0 +1,46 @@
+// analytics-service: owns aggregated metrics (OLAP workload)
+// DB: ClickHouse (recommended) or DuckDB (for MVP/local)
+// Schema optimized for fast GROUP BY, time windows, and exports
+
+Table user_daily_stats {
+  date Date [partition key]
+  user_uuid string [not null]
+  is_subscriber Bool [not null]
+  region String [not null]
+  active Bool [not null]  // DAU flag
+  session_count UInt32 [default: 0]
+  total_watch_time_seconds UInt64 [default: 0]
+  created_at DateTime [not null]
+  primary key (date, user_uuid)
+}
+
+Table video_daily_views {
+  date Date [partition key]
+  video_uuid string [not null]
+  genre_uuid string [not null]
+  views UInt64 [default: 0]
+  avg_watch_duration_seconds Float64 [default: 0.0]
+  unique_viewers UInt64 [default: 0]
+  created_at DateTime [not null]
+  primary key (date, video_uuid)
+}
+
+Table genre_aggregates {
+  date Date [partition key]
+  genre_uuid string [not null]
+  total_views UInt64 [not null]
+  total_watch_time_seconds UInt64 [not null]
+  avg_rating Float64 [default: 0.0]
+  video_count UInt32 [not null]
+  created_at DateTime [not null]
+  primary key (date, genre_uuid)
+}
+
+// Materialized views (ClickHouse) would aggregate from raw events
+// Raw events (play/start/stop) are stored externally (e.g., Kafka → Flink → this DB)
+// Retention: raw logs 90d (UC-14), aggregates kept forever or rolled up
+
+// Indexes are implicit in ClickHouse via ORDER BY / PARTITION BY
+// For DuckDB/PostgreSQL, add:
+// index [date, user_uuid] on user_daily_stats
+// index [date, video_uuid] on video_daily_views

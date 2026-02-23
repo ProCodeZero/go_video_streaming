@@ -1,0 +1,51 @@
+// catalog-service: owns video metadata, genres, search index mapping
+// DB: PostgreSQL (for core metadata) + Elasticsearch (external, not in DBML)
+// Note: Elasticsearch schema implied via indexing logic — not modeled here
+
+Table genres {
+  uuid string [primary key]
+  name string [unique, not null]
+  description string
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table videos {
+  uuid string [primary key]
+  title string [not null]
+  description string
+  uploaded_by_uuid string [not null]  // opaque UUID (from user-service)
+  status string [
+    note: "published | draft | deleted | blocked",
+    check: `status IN ('published', 'draft', 'deleted', 'blocked')`
+  ]
+  duration_seconds int [not null]
+  creation_year int
+  resolution string  // e.g., "1920x1080"
+  fps int
+  bitrate_kbps int
+  format string [not null]  // e.g., "mp4"
+  thumbnail_url string
+  views_count int [default: 0, not null]
+  avg_rating float [default: 0.0]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+  deleted_at timestamp  // soft-delete (UC-10 recovery window)
+}
+
+Table video_genres {
+  video_uuid string [ref: > videos.uuid, not null]
+  genre_uuid string [ref: > genres.uuid, not null]
+  created_at timestamp [not null]
+  primary key (video_uuid, genre_uuid)
+}
+
+// Indexes for UC-1 (search performance ≤1.5s)
+index [status, created_at DESC] on videos
+index [title] on videos  // for prefix/full-text (Elasticsearch sync)
+index [genre_uuid] on video_genres
+index [video_uuid] on video_genres
+
+// Denormalized for performance (no FK to user-service):
+// - uploaded_by_uuid is stored as string (not FK)
+// - ratings/favorites/watch_history handled by other services

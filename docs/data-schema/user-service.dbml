@@ -1,0 +1,52 @@
+// user-service: owns identity, auth, subscriptions, entitlements
+// DB: PostgreSQL (ACID, strong consistency for payments & roles)
+
+Table users {
+  uuid string [primary key]
+  email string [unique, not null]
+  password_hash string [not null]
+  role string [
+    note: "'user' or 'admin'",
+    check: `role IN ('user', 'admin')`
+  ]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table subscription_plans {
+  uuid string [primary key]
+  name string [not null]
+  description string
+  price_cents int [not null]  // store in cents to avoid float
+  max_resolution string [
+    note: "360p|720p|1080p|2K|4K",
+    check: `max_resolution IN ('360p', '720p', '1080p', '2K', '4K')`
+  ]
+  duration_days int [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table user_subscriptions {
+  uuid string [primary key]
+  user_uuid string [ref: > users.uuid, not null]
+  plan_uuid string [ref: > subscription_plans.uuid, not null]
+  started_at timestamp [not null]
+  expires_at timestamp [not null]
+  status string [
+    note: "active | cancelled | expired | grace_period",
+    check: `status IN ('active', 'cancelled', 'expired', 'grace_period')`
+  ]
+  max_resolution_allowed string [
+    note: "copied from plan at activation; used by playback service",
+    check: `max_resolution_allowed IN ('360p', '720p', '1080p', '2K', '4K')`
+  ]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+// Indexes for fast entitlement checks (UC-8)
+index [user_uuid, status = 'active'] on user_subscriptions
+index [expires_at] on user_subscriptions  // for cleanup job
+
+// Audit: no direct FK to other services — only opaque UUIDs

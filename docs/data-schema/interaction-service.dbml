@@ -1,0 +1,45 @@
+// interaction-service: owns user-video interactions (rating, favorites, watch-later)
+// DB: PostgreSQL (low write volume, strong consistency for user actions)
+
+Table video_ratings {
+  user_uuid string [not null]  // opaque UUID
+  video_uuid string [not null]  // opaque UUID
+  score int [not null, check: `score BETWEEN 1 AND 5`]
+  status string [
+    note: "active | removed",
+    check: `status IN ('active', 'removed')`
+  ]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+  primary key (user_uuid, video_uuid)
+}
+
+Table favorites {
+  user_uuid string [not null]
+  video_uuid string [not null]
+  status string [
+    note: "active | removed",
+    check: `status IN ('active', 'removed')`
+  ]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+  primary key (user_uuid, video_uuid)
+}
+
+Table watch_later {
+  user_uuid string [not null]
+  video_uuid string [not null]
+  status string [
+    note: "active | removed",
+    check: `status IN ('active', 'removed')`
+  ]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+  primary key (user_uuid, video_uuid)
+}
+
+// Indexes for UC-4, UC-5, UC-7 (sub-second response)
+index [user_uuid, status = 'active'] on video_ratings
+index [user_uuid, status = 'active'] on favorites
+index [user_uuid, status = 'active'] on watch_later
+index [video_uuid, status = 'active'] on video_ratings  // for avg rating calc

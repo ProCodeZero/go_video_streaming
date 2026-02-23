@@ -1,0 +1,122 @@
+@startuml v2
+!theme aws-orange
+
+skinparam componentStyle rectangle
+skinparam defaultTextAlignment center
+skinparam wrapWidth 30
+
+package "Client Layer" {
+[Web Browser\n(HTMX + Go SSR)] as client
+[Mobile App\n(React Native)] as mobile
+[Admin Panel\n(HTMX + Go SSR)] as admin_ui
+}
+
+package "Edge & API Layer" {
+[API Gateway\n(Go + Gin)] as gateway
+[GraphQL Endpoint] as gql
+[Auth Service\n(JWT/OIDC)] as authSvc
+}
+
+package "Microservices" {
+[User Service\n(Go)\nDB: PostgreSQL] as userSvc
+[Catalog Service\n(Go)\nDB: PostgreSQL + ES] as catalogSvc
+[Interaction Service\n(Go)\nDB: PostgreSQL] as interactionSvc
+[History Service\n(Go)\nDB: Cassandra] as historySvc
+[Content Mgmt Service\n(Go)\nDB: PostgreSQL] as contentSvc
+[Analytics Service\n(Python)\nDB: ClickHouse] as analyticsSvc
+[Notification Service\n(Node.js)\nDB: Redis] as notifSvc
+}
+
+package "Data Stores" {
+database "PostgreSQL\n(user, subs, revisions)" as pg
+database "Cassandra\n(watch history, TTL)" as cass
+database "Elasticsearch\n(video search index)" as es
+database "ClickHouse\n(aggregates, OLAP)" as ch
+database "Redis\n(session, cache, queues)" as redis
+database "MinIO / S3\n(video assets, thumbnails)" as storage
+}
+
+package "Event Streaming" {
+[NATS / Kafka] as eventBus
+[Flink / Go Workers\n(Stream Processing)] as streamProc
+}
+
+package "Content Pipeline" {
+[Transcoder\n(Go + FFmpeg)] as transcoder
+[VMAF Quality Analyzer] as vmaf
+[CDN\n(Cloudflare / CloudFront)] as cdn
+}
+
+package "Infrastructure" {
+[Kubernetes Cluster] as k8s
+[Docker Build] as docker
+[CI/CD Pipeline\n(GitHub Actions)] as ci
+}
+
+' Clients → Gateway
+client --> gateway : HTTPS (HTMX)
+mobile --> gateway : HTTPS
+admin_ui --> gateway : HTTPS
+
+' Gateway → Auth & GraphQL
+gateway --> authSvc : JWT validation
+gateway --> gql : Routes /graphql
+
+' GraphQL → Services (gRPC)
+gql --> userSvc : gRPC
+gql --> catalogSvc : gRPC
+gql --> interactionSvc : gRPC
+gql --> historySvc : gRPC
+gql --> contentSvc : gRPC
+gql --> analyticsSvc : gRPC (read-only)
+
+' Admin-only routes
+gateway --> contentSvc : REST (authz: admin)
+gateway --> analyticsSvc : REST (authz: admin)
+
+' Service → Own DBs
+userSvc --> pg
+catalogSvc --> pg
+catalogSvc --> es
+interactionSvc --> pg
+historySvc --> cass
+contentSvc --> pg
+analyticsSvc --> ch
+notifSvc --> redis
+
+' Content Pipeline
+transcoder --> storage
+vmaf --> storage
+storage --> cdn
+
+' Event Flow (Choreography)
+contentSvc --> eventBus : VideoPublished
+contentSvc --> eventBus : VideoEdited
+contentSvc --> eventBus : VideoDeleted
+userSvc --> eventBus : UserSubscribed
+interactionSvc --> eventBus : RatingSubmitted
+interactionSvc --> eventBus : FavoriteToggled
+historySvc --> eventBus : PlaybackStarted
+historySvc --> eventBus : WatchedEvent
+
+eventBus --> catalogSvc : Consume → Reindex
+eventBus --> analyticsSvc : Consume → Aggregate
+eventBus --> streamProc : Consume → Real-time stats
+streamProc --> analyticsSvc : Write aggregates
+eventBus --> notifSvc : Consume → Push alerts
+
+' Async updates
+catalogSvc --> es : Index update (via event)
+analyticsSvc --> ch : Bulk insert (hourly)
+
+' Infrastructure links
+ci --> docker : Build images
+docker --> k8s : Deploy pods
+k8s --> pg : Connect
+k8s --> cass : Connect
+k8s --> es : Connect
+k8s --> ch : Connect
+k8s --> redis : Connect
+k8s --> storage : Mount S3
+
+@enduml

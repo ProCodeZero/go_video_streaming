@@ -1,0 +1,24 @@
+// history-service: owns time-series watch events (high write volume, TTL)
+// DB: Apache Cassandra (or TimescaleDB if PostgreSQL preferred)
+// Schema written for Cassandra (wide-column model); adapt syntax for Timescale if needed
+
+Table watch_history {
+  user_uuid string [partition key]  // opaque UUID
+  watched_at timestamp [clustering key, desc]  // for reverse chronology (UC-6)
+  video_uuid string [not null]
+  status string [
+    note: "watched | partially_watched | skipped",
+    check: `status IN ('watched', 'partially_watched', 'skipped')`
+  ]
+  position_seconds int [not null]
+  expires_at timestamp [not null]  // UC-6: auto-delete after 180d
+  created_at timestamp [not null]
+}
+
+// Secondary index for video-centric queries (e.g., “who watched this?” — rare, admin-only)
+// In Cassandra: use materialized view or separate table if needed
+// Here we annotate for clarity:
+// index [video_uuid, watched_at DESC] on watch_history  // *Cassandra: avoid unless necessary*
+
+// Critical: TTL enforced by application + background job using `expires_at`
+// No FKs — all UUIDs are opaque strings

@@ -1,0 +1,46 @@
+// content-management-service: owns admin ops — upload, edit, delete, genre management
+// DB: PostgreSQL (strong consistency, auditability required)
+
+Table video_revisions {
+  id string [primary key]
+  video_uuid string [not null]  // opaque UUID (to catalog-service)
+  title string [not null]
+  description string
+  genre_uuids json  // array of genre UUIDs (snapshot at edit time)
+  edited_by_uuid string [not null]  // opaque UUID (admin user)
+  edited_at timestamp [not null]
+  change_summary string
+  created_at timestamp [not null]
+}
+
+Table genre_revisions {
+  id string [primary key]
+  genre_uuid string [not null]
+  old_name string
+  new_name string [not null]
+  edited_by_uuid string [not null]
+  edited_at timestamp [not null]
+  created_at timestamp [not null]
+}
+
+Table admin_actions {
+  id string [primary key]
+  actor_uuid string [not null]  // admin user UUID
+  action_type string [
+    note: "upload_video | edit_video | delete_video | create_genre | rename_genre | delete_genre",
+    not null
+  ]
+  target_uuid string [not null]  // video or genre UUID
+  metadata json  // e.g., { "old_title": "...", "new_title": "..." }
+  ip_address string
+  user_agent string
+  created_at timestamp [not null]
+}
+
+// Indexes for audit & recovery (UC-10, UC-11)
+index [video_uuid, edited_at DESC] on video_revisions
+index [genre_uuid, edited_at DESC] on genre_revisions
+index [actor_uuid, created_at DESC] on admin_actions
+index [target_uuid] on admin_actions  // for forensic lookup
+
+// Note: No direct link to catalog-service tables — only UUIDs + events

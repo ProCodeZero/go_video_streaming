@@ -1,0 +1,35 @@
+// catalog-read.dbml
+// Read-optimized model for user-facing search (UC-1, UC-2)
+// Denormalized, flattened, indexed for <1.5s response
+// Updated asynchronously via Kafka events (e.g., VideoMetadataUpdated)
+
+Table video_search_index {
+  video_uuid string [primary key]
+  title string [not null]
+  description string
+  status string [not null]  // only 'published' should appear in search
+  duration_seconds int [not null]
+  creation_year int
+  resolution string
+  thumbnail_url string
+  views_count int [not null]
+  avg_rating float [not null]
+  created_at timestamp [not null]
+
+  // Denormalized fields for fast filtering/sorting
+  genre_names string[]  // e.g., ["Documentary", "Sci-Fi"] — no joins needed
+  uploaded_by_uuid string  // opaque — not joined, just stored
+
+  // Full-text & sorting indexes (mirrors Elasticsearch mapping)
+  // Note: In real ES, these would be text/keyword/mappings
+}
+
+// Optimized indexes for UC-1 search scenarios
+index [status = 'published', created_at DESC] on video_search_index
+index [status = 'published', avg_rating DESC] on video_search_index
+index [status = 'published', views_count DESC] on video_search_index
+index [status = 'published', creation_year] on video_search_index
+
+// Partial index for genre filtering (simulates ES terms aggregation)
+// In practice, this is handled by ES inverted index
+index [status = 'published', genre_names] on video_search_index

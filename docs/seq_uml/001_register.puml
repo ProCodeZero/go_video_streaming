@@ -1,0 +1,23 @@
+@startuml reg
+actor User
+participant "Web Browser\n(HTMX + Go SSR)" as UI
+participant "API Gateway\n(Go)" as Gateway
+participant "auth-service\n(Go)" as AuthSvc
+participant "user-service\n(Go)" as UserSvc
+database "PostgreSQL\n(userdb)" as UserDB
+participant "Kafka" as Kafka
+
+User -> UI: POST /register\n(email, password)
+UI -> Gateway: Forward form data
+Gateway -> AuthSvc: gRPC Register()\n{email, password}
+AuthSvc -> AuthSvc: Hash password (bcrypt)
+AuthSvc -> UserSvc: gRPC CreateUser()\n{email, password_hash}
+UserSvc -> UserDB: INSERT INTO users\n(uuid, email, password_hash)
+UserDB --> UserSvc: user_uuid
+UserSvc --> AuthSvc: user_uuid
+AuthSvc -> AuthSvc: Issue JWT (HS256)
+AuthSvc -> Kafka: Publish\nuser.registered.v1\n{user_uuid, email}
+AuthSvc --> Gateway: {token, user_uuid}
+Gateway -> UI: Set JWT cookie,\nredirect to /home
+UI --> User: Show home page
+@enduml

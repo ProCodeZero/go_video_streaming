@@ -7,7 +7,6 @@ skinparam wrapWidth 30
 
 package "Client Layer" {
 [Web Browser\n(HTMX + Go SSR)] as client
-[Mobile App\n(React Native)] as mobile
 [Admin Panel\n(HTMX + Go SSR)] as admin_ui
 }
 
@@ -55,7 +54,6 @@ package "Infrastructure" {
 
 ' Clients → Gateway
 client --> gateway : HTTPS (HTMX)
-mobile --> gateway : HTTPS
 admin_ui --> gateway : HTTPS
 
 ' Gateway → Auth & GraphQL

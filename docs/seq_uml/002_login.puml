@@ -1,0 +1,21 @@
+@startuml log
+actor User
+participant "Web Browser\n(HTMX + Go SSR)" as UI
+participant "API Gateway\n(Go)" as Gateway
+participant "auth-service\n(Go)" as AuthSvc
+participant "user-service\n(Go)" as UserSvc
+database "PostgreSQL\n(userdb)" as UserDB
+
+User -> UI: POST /login\n(email, password)
+UI -> Gateway: Forward credentials
+Gateway -> AuthSvc: gRPC Login()\n{email, password}
+AuthSvc -> UserSvc: gRPC GetUserByEmail()\n{email}
+UserSvc -> UserDB: SELECT password_hash\nFROM users WHERE email = ?
+UserDB --> UserSvc: {user_uuid, password_hash}
+UserSvc --> AuthSvc: {user_uuid, password_hash}
+AuthSvc -> AuthSvc: Verify password\n(bcrypt.CompareHashAndPassword)
+AuthSvc -> AuthSvc: Issue JWT (HS256)
+AuthSvc --> Gateway: {token, user_uuid}
+Gateway -> UI: Set JWT cookie,\nredirect to /home
+UI --> User: Show home page
+@enduml

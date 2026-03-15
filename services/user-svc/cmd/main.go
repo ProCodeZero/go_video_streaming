@@ -26,7 +26,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	srv := http.Server{
-		Addr:    ":42069",
+		Addr:    "127.0.0.1:42069",
 		Handler: mux,
 	}
 
@@ -34,6 +34,7 @@ func main() {
 		w.Write([]byte("You are welcome"))
 	})
 	mux.HandleFunc("GET /healthz", apiCfg.HealthCheckHandler)
+	mux.HandleFunc("POST /api/users", apiCfg.CreateUserHandler)
 
 	log.Fatal(srv.ListenAndServe())
 }

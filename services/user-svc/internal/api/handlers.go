@@ -153,7 +153,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	dbUser, err := cfg.db.GetUserByEmail(r.Context(), reqParams.Email)
 
 	if err != nil {
-		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot aquire the user from DB")
+		cfg.ResponseWithError(w, http.StatusUnauthorized, "Cannot aquire the user from DB")
 		return
 	}
 
@@ -165,7 +165,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !passwordMatch {
-		cfg.ResponseWithError(w, http.StatusBadRequest, "Wrong password")
+		cfg.ResponseWithError(w, http.StatusUnauthorized, "Wrong password")
 		return
 	}
 

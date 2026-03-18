@@ -34,7 +34,8 @@ func main() {
 		w.Write([]byte("You are welcome"))
 	})
 	mux.HandleFunc("GET /healthz", apiCfg.HealthCheckHandler)
-	mux.HandleFunc("POST /api/users", apiCfg.CreateUserHandler)
+	mux.HandleFunc("POST /api/v1/users", apiCfg.CreateUserHandler)
+	mux.HandleFunc("POST /api/v1/login", apiCfg.LoginUserHandler)
 
 	log.Fatal(srv.ListenAndServe())
 }

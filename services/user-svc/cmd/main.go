@@ -44,14 +44,9 @@ func main() {
 	})
 	mux.HandleFunc("GET /healthz", apiCfg.HealthCheckHandler)
 	mux.HandleFunc("POST /api/v1/users", apiCfg.CreateUserHandler)
-
-	// TODO: Update POST /api/login endpoint.
-	// It should accept a new, optional expires_in_seconds field in the request body:
-
-	// If it's specified by the client, use it as the expiration time.
-	// If it's not specified, use a default expiration time of 1 hour.
-	// If the client specified a number over 1 hour, use 1 hour as the expiration time.
 	mux.HandleFunc("POST /api/v1/login", apiCfg.LoginUserHandler)
+
+	mux.HandleFunc("POST /api/v1/test", apiCfg.TestHandler)
 
 	log.Fatal(srv.ListenAndServe())
 }

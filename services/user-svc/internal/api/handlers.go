@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/mail"
 	"time"
@@ -116,8 +117,9 @@ func (cfg *ApiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 
 func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	type requestStruct struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
+		Email             string        `json:"email"`
+		Password          string        `json:"password"`
+		ExpireTimeSeconds time.Duration `json:"expires_in_seconds"`
 	}
 	type responseUserData struct {
 		Uuid      uuid.UUID `json:"uuid"`
@@ -125,6 +127,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 		Role      string    `json:"role"`
 		IsActive  bool      `json:"is_active"`
 		CreatedAt time.Time `json:"created_at"`
+		Token     string    `json:"token"`
 	}
 	type responseStruct struct {
 		Status  string           `json:"status"`
@@ -132,6 +135,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 		Data    responseUserData `json:"data"`
 	}
 
+	expireTime := time.Hour
 	decoder := json.NewDecoder(r.Body)
 	reqParams := requestStruct{}
 	err := decoder.Decode(&reqParams)
@@ -150,15 +154,18 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbUser, err := cfg.db.GetUserByEmail(r.Context(), reqParams.Email)
+	// Setting a expire time from the request
+	if reqParams.ExpireTimeSeconds > 0 && reqParams.ExpireTimeSeconds < time.Hour {
+		expireTime = reqParams.ExpireTimeSeconds * time.Second
+	}
 
+	dbUser, err := cfg.db.GetUserByEmail(r.Context(), reqParams.Email)
 	if err != nil {
 		cfg.ResponseWithError(w, http.StatusUnauthorized, "Cannot aquire the user from DB")
 		return
 	}
 
 	passwordMatch, err := auth.CheckPasswordHash(reqParams.Password, dbUser.PasswordHash)
-
 	if err != nil {
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Erorr hash comparing")
 		return
@@ -166,6 +173,13 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 
 	if !passwordMatch {
 		cfg.ResponseWithError(w, http.StatusUnauthorized, "Wrong password")
+		return
+	}
+
+	token, err := auth.MakeJWT(dbUser.Uuid, cfg.jwtSecret, expireTime)
+
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create JWT token")
 		return
 	}
 
@@ -178,12 +192,55 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: dbUser.UpdatedAt,
 			Role:      dbUser.Role,
 			IsActive:  dbUser.IsActive,
+			Token:     token,
 		},
 	}
 	jsonBody, err := json.Marshal(respBody)
 
 	if err != nil {
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Error marshalling JSON response")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write(jsonBody)
+}
+
+func (cfg *ApiConfig) TestHandler(w http.ResponseWriter, r *http.Request) {
+	type reqStruct struct {
+		TestString string `json:"string"`
+	}
+
+	type respStruct struct {
+		AnswerString string `json:"answer"`
+	}
+
+	reqToken, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusBadRequest, fmt.Sprint(err))
+		return
+	}
+
+	if _, err := auth.ValidateJWT(reqToken, cfg.jwtSecret); err != nil {
+		cfg.ResponseWithError(w, http.StatusBadRequest, fmt.Sprint(err))
+		return
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	reqStr := reqStruct{}
+
+	if err := decoder.Decode(&reqStr); err != nil {
+		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot resolve provided json")
+		return
+	}
+
+	respBody := respStruct{
+		AnswerString: "answer: " + reqStr.TestString,
+	}
+	jsonBody, err := json.Marshal(respBody)
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannto marshal json answer")
 		return
 	}
 

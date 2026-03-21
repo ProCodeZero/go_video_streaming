@@ -48,5 +48,7 @@ func main() {
 
 	mux.HandleFunc("POST /api/v1/test", apiCfg.TestHandler)
 
+	mux.HandleFunc("POST /api/v1/refresh", apiCfg.RefreshHandler)
+
 	log.Fatal(srv.ListenAndServe())
 }

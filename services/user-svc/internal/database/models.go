@@ -5,10 +5,20 @@
 package database
 
 import (
+	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+type RefreshToken struct {
+	Token     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	UserUuid  uuid.UUID
+	ExpiresAt time.Time
+	RevokedAt sql.NullTime
+}
 
 type SubscriptionPlan struct {
 	Uuid          uuid.UUID

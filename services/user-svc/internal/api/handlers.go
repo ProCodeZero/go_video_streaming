@@ -117,17 +117,17 @@ func (cfg *ApiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 
 func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	type requestStruct struct {
-		Email             string        `json:"email"`
-		Password          string        `json:"password"`
-		ExpireTimeSeconds time.Duration `json:"expires_in_seconds"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
 	}
 	type responseUserData struct {
-		Uuid      uuid.UUID `json:"uuid"`
-		Email     string    `json:"email"`
-		Role      string    `json:"role"`
-		IsActive  bool      `json:"is_active"`
-		CreatedAt time.Time `json:"created_at"`
-		Token     string    `json:"token"`
+		Uuid         uuid.UUID `json:"uuid"`
+		Email        string    `json:"email"`
+		Role         string    `json:"role"`
+		IsActive     bool      `json:"is_active"`
+		CreatedAt    time.Time `json:"created_at"`
+		AccessToken  string    `json:"access_token"`
+		RefreshToken string    `json:"refresh_token"`
 	}
 	type responseStruct struct {
 		Status  string           `json:"status"`
@@ -135,7 +135,6 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 		Data    responseUserData `json:"data"`
 	}
 
-	expireTime := time.Hour
 	decoder := json.NewDecoder(r.Body)
 	reqParams := requestStruct{}
 	err := decoder.Decode(&reqParams)
@@ -152,11 +151,6 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	if reqParams.Password == "" {
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Password is required")
 		return
-	}
-
-	// Setting a expire time from the request
-	if reqParams.ExpireTimeSeconds > 0 && reqParams.ExpireTimeSeconds < time.Hour {
-		expireTime = reqParams.ExpireTimeSeconds * time.Second
 	}
 
 	dbUser, err := cfg.db.GetUserByEmail(r.Context(), reqParams.Email)
@@ -176,10 +170,27 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := auth.MakeJWT(dbUser.Uuid, cfg.jwtSecret, expireTime)
-
+	accessToken, err := auth.MakeJWT(dbUser.Uuid, cfg.jwtSecret, time.Hour)
 	if err != nil {
-		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create JWT token")
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create access token")
+		return
+	}
+
+	// expire time is 30 days
+	refreshToken, err := auth.MakeJWT(dbUser.Uuid, cfg.jwtSecret, 720*time.Hour)
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create refresh token")
+		return
+	}
+
+	createParams := database.CreateRefreshTokenParams{
+		Token:     refreshToken,
+		UserUuid:  dbUser.Uuid,
+		ExpiresAt: time.Now().Add(720 * time.Hour),
+	}
+
+	if err := cfg.db.CreateRefreshToken(r.Context(), createParams); err != nil {
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot store refresh token in database")
 		return
 	}
 
@@ -187,12 +198,13 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 		Status:  "success",
 		Message: "Successfull login",
 		Data: responseUserData{
-			Uuid:      dbUser.Uuid,
-			Email:     dbUser.Email,
-			CreatedAt: dbUser.UpdatedAt,
-			Role:      dbUser.Role,
-			IsActive:  dbUser.IsActive,
-			Token:     token,
+			Uuid:         dbUser.Uuid,
+			Email:        dbUser.Email,
+			CreatedAt:    dbUser.UpdatedAt,
+			Role:         dbUser.Role,
+			IsActive:     dbUser.IsActive,
+			AccessToken:  accessToken,
+			RefreshToken: refreshToken,
 		},
 	}
 	jsonBody, err := json.Marshal(respBody)
@@ -240,11 +252,32 @@ func (cfg *ApiConfig) TestHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonBody, err := json.Marshal(respBody)
 	if err != nil {
-		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannto marshal json answer")
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot marshal json answer")
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	w.Write(jsonBody)
+}
+
+func (cfg *ApiConfig) RefreshHandler(w http.ResponseWriter, r *http.Request) {
+	type respStruct struct {
+		Token string `json:"token"`
+	}
+	reqToken, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusBadRequest, fmt.Sprint(err))
+		return
+	}
+
+	dbRefreshToken, err := cfg.db.GetRefreshToken(r.Context(), reqToken)
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusUnauthorized, fmt.Sprintf("Cannot get a token from the database: %v", err))
+		return
+	}
+	if time.Now().Compare(dbRefreshToken.ExpiresAt) != -1 {
+		cfg.ResponseWithError(w, http.StatusUnauthorized, "Refresh token expired")
+		return
+	}
 }

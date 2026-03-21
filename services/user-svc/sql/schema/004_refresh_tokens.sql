@@ -5,7 +5,7 @@ CREATE TABLE refresh_tokens (
     updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
     user_uuid UUID NOT NULL,
     expires_at TIMESTAMP NOT NULL,
-    revoked_at TIMESTAMP NOT NULL,
+    revoked_at TIMESTAMP,
 
     CONSTRAINT fk_refresh_tokens_users
         FOREIGN KEY (user_uuid)

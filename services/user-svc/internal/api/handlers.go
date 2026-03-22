@@ -280,4 +280,37 @@ func (cfg *ApiConfig) RefreshHandler(w http.ResponseWriter, r *http.Request) {
 		cfg.ResponseWithError(w, http.StatusUnauthorized, "Refresh token expired")
 		return
 	}
+
+	accessToken, err := auth.MakeJWT(dbRefreshToken.UserUuid, cfg.jwtSecret, time.Hour)
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create access token")
+		return
+	}
+	resp := respStruct{
+		Token: accessToken,
+	}
+
+	jsonBody, err := json.Marshal(resp)
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot marshal json body")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write(jsonBody)
+}
+
+func (cfg *ApiConfig) RevokeHandler(w http.ResponseWriter, r *http.Request) {
+	reqRefreshToken, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot resolve provided token")
+		return
+	}
+
+	if err := cfg.db.RevokeRefreshToken(r.Context(), reqRefreshToken); err != nil {
+		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot find provided token")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }

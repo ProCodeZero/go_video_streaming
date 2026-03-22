@@ -14,12 +14,6 @@ import (
 
 // TODO: Gotta think how to validate user's tokens for API requests to other services
 
-// Update the POST /api/chirps endpoint. It is not an authenticated endpoint yet.
-// To post a chirp, a user needs to have a valid JWT.
-// The JWT will determine which user is posting the chirp.
-// Use your GetBearerToken and ValidateJWT functions.
-// If the JWT is invalid, return a 401 Unauthorized response.
-
 func main() {
 	godotenv.Load()
 	dbUrl := os.Getenv("DB_URL")
@@ -49,6 +43,7 @@ func main() {
 	mux.HandleFunc("POST /api/v1/test", apiCfg.TestHandler)
 
 	mux.HandleFunc("POST /api/v1/refresh", apiCfg.RefreshHandler)
+	mux.HandleFunc("POST /api/v1/revoke", apiCfg.RevokeHandler)
 
 	log.Fatal(srv.ListenAndServe())
 }

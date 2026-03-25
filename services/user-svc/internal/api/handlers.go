@@ -2,7 +2,7 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
+	"log"
 	"net/http"
 	"net/mail"
 	"time"
@@ -41,6 +41,7 @@ func (cfg *ApiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 	reqParams := requestStruct{}
 	err := decoder.Decode(&reqParams)
 	if err != nil {
+		log.Printf("Error decoding JSON in CreateUserHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot resolve provided json")
 		return
 	}
@@ -61,6 +62,7 @@ func (cfg *ApiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 
 	// Email format validation
 	if _, err := mail.ParseAddress(reqParams.Email); err != nil {
+		log.Printf("Invalid email format: %v", err)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Invalid email format")
 		return
 	}
@@ -74,6 +76,7 @@ func (cfg *ApiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 	// Role validation
 	allowedRoles := map[string]bool{"admin": true, "user": true}
 	if !allowedRoles[reqParams.Role] {
+		log.Printf("Invalid role specified: %s", reqParams.Role)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Invalid role specified")
 		return
 	}
@@ -81,7 +84,8 @@ func (cfg *ApiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 	hashedPassword, err := auth.HashPassword(reqParams.Password)
 
 	if err != nil {
-		cfg.ResponseWithError(w, http.StatusInternalServerError, "Error marshalling database data")
+		log.Printf("Error hashing password: %v", err)
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Error hashing the password")
 		return
 	}
 
@@ -91,6 +95,11 @@ func (cfg *ApiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 		Role:         reqParams.Role,
 		IsActive:     true,
 	})
+	if err != nil {
+		log.Printf("Error creating user in database: %v", err)
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Failed to create user")
+		return
+	}
 
 	respBody := responseStruct{
 		Status:  "success",
@@ -106,6 +115,7 @@ func (cfg *ApiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 
 	data, err := json.Marshal(respBody)
 	if err != nil {
+		log.Printf("Error marshaling response in CreateUserHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Error marshalling database data")
 		return
 	}
@@ -139,6 +149,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	reqParams := requestStruct{}
 	err := decoder.Decode(&reqParams)
 	if err != nil {
+		log.Printf("Error decoding JSON in LoginUserHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot resolve provided json")
 		return
 	}
@@ -155,23 +166,27 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 
 	dbUser, err := cfg.db.GetUserByEmail(r.Context(), reqParams.Email)
 	if err != nil {
+		log.Printf("Error fetching user from database: %v", err)
 		cfg.ResponseWithError(w, http.StatusUnauthorized, "Cannot aquire the user from DB")
 		return
 	}
 
 	passwordMatch, err := auth.CheckPasswordHash(reqParams.Password, dbUser.PasswordHash)
 	if err != nil {
+		log.Printf("Error comparing password hash: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Erorr hash comparing")
 		return
 	}
 
 	if !passwordMatch {
+		log.Printf("Password mismatch for user: %s", reqParams.Email)
 		cfg.ResponseWithError(w, http.StatusUnauthorized, "Wrong password")
 		return
 	}
 
 	accessToken, err := auth.MakeJWT(dbUser.Uuid, cfg.jwtSecret, time.Hour)
 	if err != nil {
+		log.Printf("Error creating access token: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create access token")
 		return
 	}
@@ -179,6 +194,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	// expire time is 30 days
 	refreshToken, err := auth.MakeJWT(dbUser.Uuid, cfg.jwtSecret, 720*time.Hour)
 	if err != nil {
+		log.Printf("Error creating refresh token: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create refresh token")
 		return
 	}
@@ -190,6 +206,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := cfg.db.CreateRefreshToken(r.Context(), createParams); err != nil {
+		log.Printf("Error storing refresh token in database: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot store refresh token in database")
 		return
 	}
@@ -210,6 +227,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	jsonBody, err := json.Marshal(respBody)
 
 	if err != nil {
+		log.Printf("Error marshaling JSON response in LoginUserHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Error marshalling JSON response")
 		return
 	}
@@ -230,12 +248,14 @@ func (cfg *ApiConfig) TestHandler(w http.ResponseWriter, r *http.Request) {
 
 	reqToken, err := auth.GetBearerToken(r.Header)
 	if err != nil {
-		cfg.ResponseWithError(w, http.StatusBadRequest, fmt.Sprint(err))
+		log.Printf("Error getting bearer token in TestHandler: %v", err)
+		cfg.ResponseWithError(w, http.StatusBadRequest, "Invalid or missing authorization token")
 		return
 	}
 
 	if _, err := auth.ValidateJWT(reqToken, cfg.jwtSecret); err != nil {
-		cfg.ResponseWithError(w, http.StatusBadRequest, fmt.Sprint(err))
+		log.Printf("Error validating JWT in TestHandler: %v", err)
+		cfg.ResponseWithError(w, http.StatusBadRequest, "Invalid token")
 		return
 	}
 
@@ -243,6 +263,7 @@ func (cfg *ApiConfig) TestHandler(w http.ResponseWriter, r *http.Request) {
 	reqStr := reqStruct{}
 
 	if err := decoder.Decode(&reqStr); err != nil {
+		log.Printf("Error decoding JSON in TestHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot resolve provided json")
 		return
 	}
@@ -252,7 +273,88 @@ func (cfg *ApiConfig) TestHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonBody, err := json.Marshal(respBody)
 	if err != nil {
+		log.Printf("Error marshaling JSON answer in TestHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot marshal json answer")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write(jsonBody)
+}
+
+func (cfg *ApiConfig) UpdateUserHandle(w http.ResponseWriter, r *http.Request) {
+	type requestBody struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	type responseBody struct {
+		Uuid      uuid.UUID `json:"uuid"`
+		Email     string    `json:"email"`
+		Role      string    `json:"role"`
+		IsActive  bool      `json:"is_active"`
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+
+	reqAccessToken, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		log.Printf("Error getting bearer token in UpdateUserHandle: %v", err)
+		cfg.ResponseWithError(w, http.StatusUnauthorized, "Invalid or missing authorization token")
+		return
+	}
+
+	userUUID, err := auth.ValidateJWT(reqAccessToken, cfg.jwtSecret)
+	if err != nil {
+		log.Printf("Error validating JWT in UpdateUserHandle: %v", err)
+		cfg.ResponseWithError(w, http.StatusUnauthorized, "Invalid token")
+		return
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	reqBody := requestBody{}
+	if err := decoder.Decode(&reqBody); err != nil {
+		log.Printf("Error decoding JSON in UpdateUserHandle: %v", err)
+		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot resolve provided json")
+		return
+	}
+
+	if reqBody.Email == "" && reqBody.Password == "" {
+		cfg.ResponseWithError(w, http.StatusBadRequest, "Email or password has to be provided")
+		return
+	}
+
+	hashedPassword, err := auth.HashPassword(reqBody.Password)
+	if err != nil {
+		log.Printf("Error hashing password in UpdateUserHandle: %v", err)
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Error hashing the password")
+		return
+	}
+
+	updatedUser, err := cfg.db.UpdateUser(r.Context(), database.UpdateUserParams{
+		Uuid:         userUUID,
+		Email:        reqBody.Email,
+		PasswordHash: hashedPassword,
+	})
+	if err != nil {
+		log.Printf("Error updating user in db: %v", err)
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Error updating user in db")
+		return
+	}
+
+	respBody := responseBody{
+		Uuid:      updatedUser.Uuid,
+		Email:     updatedUser.Email,
+		Role:      updatedUser.Role,
+		IsActive:  updatedUser.IsActive,
+		CreatedAt: updatedUser.CreatedAt,
+		UpdatedAt: updatedUser.UpdatedAt,
+	}
+
+	jsonBody, err := json.Marshal(respBody)
+	if err != nil {
+		log.Printf("Error marshaling response in UpdateUserHandle: %v", err)
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Failed to prepare response")
 		return
 	}
 
@@ -267,22 +369,26 @@ func (cfg *ApiConfig) RefreshHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	reqToken, err := auth.GetBearerToken(r.Header)
 	if err != nil {
-		cfg.ResponseWithError(w, http.StatusBadRequest, fmt.Sprint(err))
+		log.Printf("Error getting bearer token in RefreshHandler: %v", err)
+		cfg.ResponseWithError(w, http.StatusBadRequest, "Invalid or missing authorization token")
 		return
 	}
 
 	dbRefreshToken, err := cfg.db.GetRefreshToken(r.Context(), reqToken)
 	if err != nil {
-		cfg.ResponseWithError(w, http.StatusUnauthorized, fmt.Sprintf("Cannot get a token from the database: %v", err))
+		log.Printf("Error getting refresh token from database: %v", err)
+		cfg.ResponseWithError(w, http.StatusUnauthorized, "Invalid refresh token")
 		return
 	}
 	if time.Now().Compare(dbRefreshToken.ExpiresAt) != -1 {
+		log.Printf("Refresh token expired for user: %v", dbRefreshToken.UserUuid)
 		cfg.ResponseWithError(w, http.StatusUnauthorized, "Refresh token expired")
 		return
 	}
 
 	accessToken, err := auth.MakeJWT(dbRefreshToken.UserUuid, cfg.jwtSecret, time.Hour)
 	if err != nil {
+		log.Printf("Error creating access token in RefreshHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create access token")
 		return
 	}
@@ -292,6 +398,7 @@ func (cfg *ApiConfig) RefreshHandler(w http.ResponseWriter, r *http.Request) {
 
 	jsonBody, err := json.Marshal(resp)
 	if err != nil {
+		log.Printf("Error marshaling JSON body in RefreshHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot marshal json body")
 		return
 	}
@@ -303,11 +410,13 @@ func (cfg *ApiConfig) RefreshHandler(w http.ResponseWriter, r *http.Request) {
 func (cfg *ApiConfig) RevokeHandler(w http.ResponseWriter, r *http.Request) {
 	reqRefreshToken, err := auth.GetBearerToken(r.Header)
 	if err != nil {
+		log.Printf("Error resolving provided token in RevokeHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot resolve provided token")
 		return
 	}
 
 	if err := cfg.db.RevokeRefreshToken(r.Context(), reqRefreshToken); err != nil {
+		log.Printf("Error revoking refresh token: %v", err)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot find provided token")
 		return
 	}

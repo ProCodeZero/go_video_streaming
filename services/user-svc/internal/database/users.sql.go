@@ -7,6 +7,7 @@ package database
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -22,7 +23,7 @@ VALUES (
     NOW(),
     NOW()
 )
-RETURNING uuid, email, password_hash, role, is_active, created_at, updated_at
+RETURNING uuid, email, role, is_active, created_at
 `
 
 type CreateUserParams struct {
@@ -32,22 +33,28 @@ type CreateUserParams struct {
 	IsActive     bool
 }
 
-func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
+type CreateUserRow struct {
+	Uuid      uuid.UUID
+	Email     string
+	Role      string
+	IsActive  bool
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error) {
 	row := q.db.QueryRowContext(ctx, createUser,
 		arg.Email,
 		arg.PasswordHash,
 		arg.Role,
 		arg.IsActive,
 	)
-	var i User
+	var i CreateUserRow
 	err := row.Scan(
 		&i.Uuid,
 		&i.Email,
-		&i.PasswordHash,
 		&i.Role,
 		&i.IsActive,
 		&i.CreatedAt,
-		&i.UpdatedAt,
 	)
 	return i, err
 }

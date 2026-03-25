@@ -9,7 +9,7 @@ VALUES (
     NOW(),
     NOW()
 )
-RETURNING uuid, email, password_hash, role, is_active, created_at, updated_at;
+RETURNING uuid, email, role, is_active, created_at;
 
 -- name: GetUserByEmail :one
 SELECT uuid, email, password_hash, role, is_active, created_at, updated_at

@@ -283,7 +283,7 @@ func (cfg *ApiConfig) TestHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write(jsonBody)
 }
 
-func (cfg *ApiConfig) UpdateUserHandle(w http.ResponseWriter, r *http.Request) {
+func (cfg *ApiConfig) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 	type requestBody struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`

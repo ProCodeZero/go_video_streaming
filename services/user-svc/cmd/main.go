@@ -12,8 +12,6 @@ import (
 	"github.com/procodezero/video-platform/user-svc/internal/database"
 )
 
-// TODO: Gotta think how to validate user's tokens for API requests to other services
-
 func main() {
 	godotenv.Load()
 	dbUrl := os.Getenv("DB_URL")

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/procodezero/video-platform/user-svc/internal/auth"
+	"github.com/procodezero/video-platform/pkg/auth"
 	"github.com/procodezero/video-platform/user-svc/internal/database"
 )
 
@@ -184,7 +184,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accessToken, err := auth.MakeJWT(dbUser.Uuid, cfg.jwtSecret, time.Hour)
+	accessToken, err := auth.MakeJWT(dbUser.Uuid, dbUser.Role, cfg.jwtSecret, time.Hour)
 	if err != nil {
 		log.Printf("Error creating access token: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create access token")
@@ -192,7 +192,7 @@ func (cfg *ApiConfig) LoginUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// expire time is 30 days
-	refreshToken, err := auth.MakeJWT(dbUser.Uuid, cfg.jwtSecret, 720*time.Hour)
+	refreshToken, err := auth.MakeJWT(dbUser.Uuid, dbUser.Role, cfg.jwtSecret, 720*time.Hour)
 	if err != nil {
 		log.Printf("Error creating refresh token: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create refresh token")
@@ -253,7 +253,7 @@ func (cfg *ApiConfig) TestHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := auth.ValidateJWT(reqToken, cfg.jwtSecret); err != nil {
+	if _, _, err := auth.ValidateJWT(reqToken, cfg.jwtSecret); err != nil {
 		log.Printf("Error validating JWT in TestHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Invalid token")
 		return
@@ -297,24 +297,37 @@ func (cfg *ApiConfig) UpdateUserHandler(w http.ResponseWriter, r *http.Request) 
 		UpdatedAt time.Time `json:"updated_at"`
 	}
 
-	reqAccessToken, err := auth.GetBearerToken(r.Header)
-	if err != nil {
-		log.Printf("Error getting bearer token in UpdateUserHandle: %v", err)
-		cfg.ResponseWithError(w, http.StatusUnauthorized, "Invalid or missing authorization token")
-		return
-	}
+	var userUUID uuid.UUID
+	var err error
 
-	userUUID, err := auth.ValidateJWT(reqAccessToken, cfg.jwtSecret)
-	if err != nil {
-		log.Printf("Error validating JWT in UpdateUserHandle: %v", err)
-		cfg.ResponseWithError(w, http.StatusUnauthorized, "Invalid token")
-		return
+	trustedUUID := r.Header.Get("X-User-UUID")
+	if trustedUUID != "" {
+		userUUID, err = uuid.Parse(trustedUUID)
+		if err != nil {
+			log.Printf("Invalid X-User-UUID header format: %v", err)
+			cfg.ResponseWithError(w, http.StatusUnauthorized, "Invalid user identity header")
+			return
+		}
+	} else {
+		reqAccessToken, err := auth.GetBearerToken(r.Header)
+		if err != nil {
+			log.Printf("Error getting bearer token in UpdateUserHandler: %v", err)
+			cfg.ResponseWithError(w, http.StatusUnauthorized, "Invalid or missing authorization token")
+			return
+		}
+
+		userUUID, _, err = auth.ValidateJWT(reqAccessToken, cfg.jwtSecret)
+		if err != nil {
+			log.Printf("Error validating JWT in UpdateUserHandler: %v", err)
+			cfg.ResponseWithError(w, http.StatusUnauthorized, "Invalid token")
+			return
+		}
 	}
 
 	decoder := json.NewDecoder(r.Body)
 	reqBody := requestBody{}
 	if err := decoder.Decode(&reqBody); err != nil {
-		log.Printf("Error decoding JSON in UpdateUserHandle: %v", err)
+		log.Printf("Error decoding JSON in UpdateUserHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusBadRequest, "Cannot resolve provided json")
 		return
 	}
@@ -324,11 +337,28 @@ func (cfg *ApiConfig) UpdateUserHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	hashedPassword, err := auth.HashPassword(reqBody.Password)
-	if err != nil {
-		log.Printf("Error hashing password in UpdateUserHandle: %v", err)
-		cfg.ResponseWithError(w, http.StatusInternalServerError, "Error hashing the password")
-		return
+	if reqBody.Email != "" {
+		if _, err := mail.ParseAddress(reqBody.Email); err != nil {
+			log.Printf("Invalid email format in update: %v", err)
+			cfg.ResponseWithError(w, http.StatusBadRequest, "Invalid email format")
+			return
+		}
+	}
+
+	var hashedPassword string
+	if reqBody.Password != "" {
+		// Password strength validation
+		if len(reqBody.Password) < 8 {
+			cfg.ResponseWithError(w, http.StatusBadRequest, "Password must be at least 8 characters long")
+			return
+		}
+		var hashErr error
+		hashedPassword, hashErr = auth.HashPassword(reqBody.Password)
+		if hashErr != nil {
+			log.Printf("Error hashing password in UpdateUserHandler: %v", hashErr)
+			cfg.ResponseWithError(w, http.StatusInternalServerError, "Error hashing the password")
+			return
+		}
 	}
 
 	updatedUser, err := cfg.db.UpdateUser(r.Context(), database.UpdateUserParams{
@@ -350,10 +380,9 @@ func (cfg *ApiConfig) UpdateUserHandler(w http.ResponseWriter, r *http.Request) 
 		CreatedAt: updatedUser.CreatedAt,
 		UpdatedAt: updatedUser.UpdatedAt,
 	}
-
 	jsonBody, err := json.Marshal(respBody)
 	if err != nil {
-		log.Printf("Error marshaling response in UpdateUserHandle: %v", err)
+		log.Printf("Error marshaling response in UpdateUserHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Failed to prepare response")
 		return
 	}

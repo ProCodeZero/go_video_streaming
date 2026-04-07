@@ -8,16 +8,12 @@ import (
 
 func GetBearerToken(headers http.Header) (string, error) {
 	authString := headers.Get("Authorization")
-
 	if authString == "" {
-		return "", errors.New("Authorization header was not found")
+		return "", errors.New("authorization header was not found")
 	}
-
 	tokenString := strings.TrimPrefix(authString, "Bearer ")
-
-	if strings.Contains(tokenString, "Bearer ") {
-		return "", errors.New("Cannot cut 'Bearer ' prefix")
+	if authString == tokenString {
+		return "", errors.New("invalid authorization format")
 	}
-
 	return tokenString, nil
 }

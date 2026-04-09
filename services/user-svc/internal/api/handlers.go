@@ -415,7 +415,13 @@ func (cfg *ApiConfig) RefreshHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accessToken, err := auth.MakeJWT(dbRefreshToken.UserUuid, cfg.jwtSecret, time.Hour)
+	dbUser, err := cfg.db.GetUserByUUID(r.Context(), dbRefreshToken.UserUuid)
+	if err != nil {
+		log.Printf("Error fetching user for refresh: %v", err)
+		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot fetch user")
+	}
+
+	accessToken, err := auth.MakeJWT(dbRefreshToken.UserUuid, dbUser.Role, cfg.jwtSecret, time.Hour)
 	if err != nil {
 		log.Printf("Error creating access token in RefreshHandler: %v", err)
 		cfg.ResponseWithError(w, http.StatusInternalServerError, "Cannot create access token")

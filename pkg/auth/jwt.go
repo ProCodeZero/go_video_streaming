@@ -35,7 +35,7 @@ func ValidateJWT(tokenString, tokenSecret string) (uuid.UUID, string, error) {
 		return uuid.Nil, "", fmt.Errorf("invalid token")
 	}
 
-	userIDStr, ok := claims["Subject"].(string)
+	userIDStr, ok := (*claims)["Subject"].(string)
 	if !ok {
 		return uuid.Nil, "", fmt.Errorf("missing Subject claim")
 	}
@@ -44,6 +44,6 @@ func ValidateJWT(tokenString, tokenSecret string) (uuid.UUID, string, error) {
 		return uuid.Nil, "", fmt.Errorf("failed to parse user ID: %w", err)
 	}
 
-	role, _ := claims["role"].(string)
+	role, _ := (*claims)["role"].(string)
 	return userID, role, nil
 }

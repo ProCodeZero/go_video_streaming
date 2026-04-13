@@ -5,21 +5,32 @@ import (
 	"os"
 
 	"github.com/gin-gonic/gin"
+	"github.com/procodezero/video-platform/gateway/internal/grpc"
+	"github.com/procodezero/video-platform/gateway/internal/handlers"
 	"github.com/procodezero/video-platform/gateway/internal/middleware"
-	"github.com/procodezero/video-platform/gateway/internal/proxy"
 )
 
 func main() {
+	grpcAddr := os.Getenv("USER_SVC_GRPC_ADDR")
+	if grpcAddr == "" {
+		grpcAddr = "localhost:50051"
+	}
+
+	userClient, err := grpc.NewUserClient(grpcAddr)
+	if err != nil {
+		log.Fatalf("Failed to connect to user service gRPC: %v", err)
+	}
+	defer userClient.Close()
+
 	r := gin.Default()
 
-	r.POST("/api/v1/login", proxy.SetupProxy("/api/v1/login"))
-	r.POST("/api/v1/users", proxy.SetupProxy("/api/v1/users"))
+	r.POST("/api/v1/users", handlers.Register(userClient))
+	r.POST("/api/v1/login", handlers.Login(userClient))
 
 	protected := r.Group("/")
 	protected.Use(middleware.AuthMiddleware())
 	{
-		protected.PUT("/api/v1/users", proxy.SetupProxy("/api/v1/users"))
-		protected.PUT("/profile", proxy.SetupProxy("/api/v1/profile"))
+		protected.PUT("/api/v1/users", handlers.UpdateUser(userClient))
 	}
 
 	port := os.Getenv("PORT")

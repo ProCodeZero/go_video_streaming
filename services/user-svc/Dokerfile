@@ -1,0 +1,22 @@
+FROM golang:1.23-alpine AS builder
+WORKDIR /app
+
+# Copy workspace and module files first for better caching
+COPY go.work ./
+COPY pkg/auth/go.mod ./pkg/auth/
+COPY pkg/protos/go.mod ./pkg/protos/
+COPY services/user-svc/go.mod ./services/user-svc/
+RUN cd services/user-svc && go mod download
+
+# Copy source code and build
+COPY pkg/ ./pkg/
+COPY services/user-svc/ ./services/user-svc/
+RUN cd services/user-svc && CGO_ENABLED=0 GOOS=linux go build -o /user-svc ./cmd/main.go
+
+# Final minimal image
+FROM alpine:latest
+RUN apk --no-cache add ca-certificates
+WORKDIR /root/
+COPY --from=builder /user-svc .
+EXPOSE 50051
+CMD ["./user-svc"]

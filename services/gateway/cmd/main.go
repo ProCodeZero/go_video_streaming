@@ -27,10 +27,14 @@ func main() {
 	r.POST("/api/v1/users", handlers.Register(userClient))
 	r.POST("/api/v1/login", handlers.Login(userClient))
 
+	r.POST("/api/v1/auth/refresh", handlers.Refresh(userClient))
+	r.GET("/healthz", handlers.HealthCheck(userClient))
+
 	protected := r.Group("/")
 	protected.Use(middleware.AuthMiddleware())
 	{
 		protected.PUT("/api/v1/users", handlers.UpdateUser(userClient))
+		protected.POST("/api/v1/auth/revoke", handlers.Revoke(userClient))
 	}
 
 	port := os.Getenv("PORT")

@@ -89,3 +89,55 @@ func handleGRPCError(c *gin.Context, err error) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 	}
 }
+
+// Refresh handles POST /api/v1/auth/refresh
+func Refresh(client *grpcclient.UserClient) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		var req userpb.RefreshRequest
+		if err := ctx.ShouldBindJSON(&req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
+
+		resp, err := client.Service().Refresh(ctx.Request.Context(), &req)
+		if err != nil {
+			handleGRPCError(ctx, err)
+			return
+		}
+
+		ctx.JSON(http.StatusOK, resp)
+	}
+}
+
+// Revoke handles POST /api/v1/auth/revoke
+func Revoke(client *grpcclient.UserClient) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		var req userpb.RevokeRequest
+		if err := ctx.ShouldBindJSON(&req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
+
+		resp, err := client.Service().Revoke(ctx.Request.Context(), &req)
+		if err != nil {
+			handleGRPCError(ctx, err)
+			return
+		}
+
+		ctx.JSON(http.StatusOK, resp)
+	}
+}
+
+// HealthCheck handles GET /healthz
+func HealthCheck(client *grpcclient.UserClient) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		// HealthCheck does not require a request body, so we pass an empty struct
+		resp, err := client.Service().HealthCheck(ctx.Request.Context(), &userpb.HealthCheckRequest{})
+		if err != nil {
+			handleGRPCError(ctx, err)
+			return
+		}
+
+		ctx.JSON(http.StatusOK, resp)
+	}
+}

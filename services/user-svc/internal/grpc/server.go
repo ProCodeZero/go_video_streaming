@@ -91,10 +91,7 @@ func (s *Server) Login(ctx context.Context, req *user.LoginRequest) (*user.Login
 		return nil, status.Errorf(codes.Internal, "failed to generate access token")
 	}
 
-	refreshToken, err := auth.MakeJWT(dbUser.Uuid, dbUser.Role, s.JWTSecret, 720*time.Hour)
-	if err != nil || !match {
-		return nil, status.Errorf(codes.Internal, "failed to generate refresh token")
-	}
+	refreshToken := auth.MakeRefreshToken()
 
 	err = s.DB.CreateRefreshToken(ctx, database.CreateRefreshTokenParams{
 		Token:     refreshToken,
